@@ -59,6 +59,15 @@ RSpec.describe "TLS dial (wss://)" do
       expect(thread.value).to be_a(Finlight::Error)
       expect(thread.value.message).not_to include("NoMethodError")
     end
+
+    it "keeps the status and the body of a refused upgrade when the server drops the TLS connection" do
+      # No Content-Length and no close_notify: OpenSSL reports "unexpected eof" at the end of the body.
+      server.plan([403, '{"message":"Your subscription does not include WebSockets."}', :abrupt])
+      _items, thread = consume(client.stream(query: "x"))
+      expect(thread.join(3)).to be_truthy
+      expect(thread.value).to be_a(Finlight::ForbiddenError)
+      expect(thread.value.detail).to start_with("Your subscription does not include WebSockets")
+    end
   end
 
   it "refuses a certificate it does not trust and reports why" do

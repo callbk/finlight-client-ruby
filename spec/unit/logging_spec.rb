@@ -62,6 +62,34 @@ RSpec.describe "logging and secrets (R-LOG-1)" do
     end
   end
 
+  it "cuts the API key out of a foreign error message before it reaches logs and on_error" do
+    log = StringIO.new
+    errors = Thread::Queue.new
+    # A custom transport gets the headers; its error quotes them.
+    transport = ->(_url, headers) { raise "proxy refused the request #{headers.inspect}" }
+    client = Finlight::Client.new(api_key: key, logger: Logger.new(log, level: Logger::DEBUG),
+                                  ws_connect: transport, clock: FakeClock.new)
+    stream = client.stream(query: "x", on_error: ->(e) { errors << e })
+    thread = Thread.new { stream.each { nil } }
+    error = errors.pop(timeout: 3)
+    stream.close
+    expect(thread.join(3)).to be_truthy
+    wait_until("background threads to end") { finlight_threads.empty? }
+
+    expect(error).to be_a(Finlight::NetworkError)
+    expect(error.message).to include("RuntimeError: proxy refused the request").and include("[REDACTED]")
+    expect(log.string).to include("WebSocket dial failed").and include("[REDACTED]")
+    [error.message, error.inspect, log.string].each { |text| expect(text).not_to include(key) }
+  end
+
+  it "shows only the class name when the message cannot be cleaned" do
+    stub_const("BrokenMessageError", Class.new(StandardError) { def message = raise("no message") })
+    expect(Finlight::Stream.describe_error(BrokenMessageError.new, key)).to eq("BrokenMessageError")
+    expect(Finlight::Stream.describe_error(RuntimeError.new("bad \xFF byte #{key}".b), key))
+      .to eq("RuntimeError: bad \xFF byte [REDACTED]".b)
+    expect(Finlight::Stream.describe_error(IOError.new, key)).to eq("IOError")
+  end
+
   it "is silent without a logger and installs no global handlers" do
     before = %w[INT TERM].to_h { |s| [s, current_trap(s)] }
     expect do

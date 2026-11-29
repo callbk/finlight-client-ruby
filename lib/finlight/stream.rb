@@ -181,12 +181,17 @@ module Finlight
       end
     end
 
-    # "Class: message" for logs and wrapped errors. The API key travels only in a request header,
-    # never in a URL or an exception message, so the message is safe to show.
+    # "Class: message" for logs and wrapped errors. The SDK itself puts the API key only into a
+    # request header, but the message is foreign text: a custom transport gets the headers and may
+    # quote them, and a NoMethodError on Ruby 3.2 prints its receiver. So the key is cut out of the
+    # message; when that fails only the class name is shown.
     # @api private
-    def self.describe_error(error)
+    def self.describe_error(error, api_key)
       message = error.message.to_s
+      message = message.gsub(api_key, "[REDACTED]") if api_key.is_a?(String) && !api_key.empty?
       message.empty? || message == error.class.name ? error.class.name : "#{error.class.name}: #{message}"
+    rescue StandardError
+      error.class.name
     end
 
     private
@@ -412,7 +417,7 @@ module Finlight
     end
 
     def describe_error(error)
-      Stream.describe_error(error)
+      Stream.describe_error(error, @config.api_key)
     end
 
     def close_quietly(conn)
@@ -692,7 +697,7 @@ module Finlight
         finish(Session.closed_outcome(e)) unless @stopping
       rescue StandardError => e
         unless @stopping
-          @logger.warn("finlight") { "WebSocket receive failed: #{Stream.describe_error(e)}" }
+          @logger.warn("finlight") { "WebSocket receive failed: #{Stream.describe_error(e, @config.api_key)}" }
           finish(Outcome.new(:reconnect, ReconnectReason::CLOSED, nil, nil))
         end
       end

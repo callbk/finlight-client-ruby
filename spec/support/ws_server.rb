@@ -161,7 +161,8 @@ class WsServer
   end
 
   # Queues the answer for the next dial: nil accepts, [status, body] refuses, :drop closes the
-  # socket without an answer (a network failure).
+  # socket without an answer (a network failure). [status, body, :abrupt] refuses without a
+  # Content-Length and then drops the TCP connection (over TLS: no close_notify).
   def plan(answer)
     @mutex.synchronize { @reject_plan << answer }
   end
@@ -230,8 +231,13 @@ class WsServer
       return
     end
     if plan
-      status, body = plan
+      status, body, how = plan
       body = body.to_s.b
+      if how == :abrupt
+        io.write("HTTP/1.1 #{status} Refused\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n#{body}")
+        io.to_io.close
+        return
+      end
       io.write("HTTP/1.1 #{status} Refused\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}" \
                "\r\nConnection: close\r\n\r\n#{body}")
       io.close

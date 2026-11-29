@@ -240,7 +240,9 @@ module Finlight
         while length.nil? || rest.bytesize < length
           chunk = begin
             read_some(body_deadline)
-          rescue Finlight::TimeoutError, IOError, SystemCallError
+          rescue Finlight::TimeoutError, IOError, SystemCallError, OpenSSL::SSL::SSLError
+            # SSLError: the server dropped the TLS connection without a close_notify
+            # ("unexpected eof"). The status and what was read of the body still count.
             nil
           end
           break if chunk.nil?
