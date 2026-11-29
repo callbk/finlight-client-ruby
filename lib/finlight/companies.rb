@@ -19,6 +19,8 @@ module Finlight
     # @return [CompanyList]
     def search(q, mic: nil)
       Params.string!(q, "q", max: 200, non_empty: true)
+      # The server trims q: only whitespace is "neither q nor ids", a 400 that costs a credit.
+      Params.fail!("q must not be empty", "q") if q.b.match?(/\A[ \t\n\v\f\r]*\z/)
       query = [["q", q]]
       query << ["mic", Params.string!(mic, "mic", max: 32, non_empty: true)] unless mic.nil?
       list(query)

@@ -32,6 +32,7 @@ RSpec.describe "request parameters" do
     expect_local_rejection("ids") { client.companies.get_many(["1"]) }
     expect_local_rejection("q") { client.companies.search("x" * 201) }
     expect_local_rejection("q") { client.companies.search("") }
+    expect_local_rejection("q") { client.companies.search(" \t\n") }
     expect_local_rejection("mic") { client.companies.search("NVDA", mic: "X" * 33) }
     expect_local_rejection("company_id") { client.companies.get("abc") }
     expect_local_rejection("link") { client.articles.get_by_link("") }
