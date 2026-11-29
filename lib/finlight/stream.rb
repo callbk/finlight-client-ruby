@@ -181,6 +181,14 @@ module Finlight
       end
     end
 
+    # "Class: message" for logs and wrapped errors. The API key travels only in a request header,
+    # never in a URL or an exception message, so the message is safe to show.
+    # @api private
+    def self.describe_error(error)
+      message = error.message.to_s
+      message.empty? || message == error.class.name ? error.class.name : "#{error.class.name}: #{message}"
+    end
+
     private
 
     def start!
@@ -215,7 +223,7 @@ module Finlight
     def run_hook(name, arg)
       @hooks[name]&.call(arg)
     rescue StandardError => e
-      @logger.error("finlight") { "stream hook #{name} raised #{e.class.name}" }
+      @logger.error("finlight") { "stream hook #{name} raised #{describe_error(e)}" }
     end
 
     def finish_stream(error)
@@ -322,7 +330,7 @@ module Finlight
         rescue StandardError => e
           if current
             # A failed rotation dial: close the old connection and dial again at once.
-            @logger.warn("finlight") { "the rotation dial failed (#{e.class.name}); dialing again now" }
+            @logger.warn("finlight") { "the rotation dial failed (#{describe_error(e)}); dialing again now" }
             retire_and_wait(current)
             current = nil
             next
@@ -332,7 +340,9 @@ module Finlight
           reason = ReconnectReason::DIAL_FAILED
           delay = backoff(attempt)
           attempt += 1
-          @logger.warn("finlight") { format("WebSocket dial failed (%s), retrying in %.1f s", e.class.name, delay) }
+          @logger.warn("finlight") do
+            format("WebSocket dial failed (%s), retrying in %.1f s", describe_error(e), delay)
+          end
           next
         end
 
@@ -393,12 +403,16 @@ module Finlight
         end
       end
     rescue StandardError => e
-      @logger.error("finlight") { "stream failed: #{e.class.name}" }
+      @logger.error("finlight") { "stream failed: #{describe_error(e)}" }
       begin
-        raise NetworkError, "stream failed: #{e.class.name}"
+        raise NetworkError, "stream failed: #{describe_error(e)}"
       rescue NetworkError => wrapped
         finish_stream(wrapped)
       end
+    end
+
+    def describe_error(error)
+      Stream.describe_error(error)
     end
 
     def close_quietly(conn)
@@ -411,7 +425,7 @@ module Finlight
       return error if error.is_a?(Error)
 
       begin
-        raise NetworkError, "WebSocket dial failed: #{error.class.name}"
+        raise NetworkError, "WebSocket dial failed: #{describe_error(error)}"
       rescue NetworkError => e
         e
       end
@@ -678,7 +692,7 @@ module Finlight
         finish(Session.closed_outcome(e)) unless @stopping
       rescue StandardError => e
         unless @stopping
-          @logger.warn("finlight") { "WebSocket receive failed: #{e.class.name}" }
+          @logger.warn("finlight") { "WebSocket receive failed: #{Stream.describe_error(e)}" }
           finish(Outcome.new(:reconnect, ReconnectReason::CLOSED, nil, nil))
         end
       end

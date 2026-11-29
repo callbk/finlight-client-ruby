@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 require "json"
+require "openssl"
 require "monitor"
 require "socket"
 require "websocket/driver"
 
-# An in-process WebSocket server on 127.0.0.1. It reads the upgrade request itself (so header names
-# are seen exactly as sent), can refuse a dial with a status and body, and exposes each accepted
-# connection to the test.
+# An in-process WebSocket server on 127.0.0.1, plain or TLS (when given an SSLContext). It reads
+# the upgrade request itself (so header names are seen exactly as sent), can refuse a dial with a
+# status and body, and exposes each accepted connection to the test.
 class WsServer
   # One accepted connection.
   class Conn
@@ -128,7 +129,8 @@ class WsServer
   attr_reader :dials, :all
   attr_accessor :auto_pong
 
-  def initialize
+  def initialize(tls: nil)
+    @tls = tls
     @server = TCPServer.new("127.0.0.1", 0)
     @dials = []
     @all = []
@@ -155,7 +157,7 @@ class WsServer
   end
 
   def url
-    "ws://127.0.0.1:#{port}"
+    "#{@tls ? "wss" : "ws"}://127.0.0.1:#{port}"
   end
 
   # Queues the answer for the next dial: nil accepts, [status, body] refuses, :drop closes the
@@ -203,7 +205,17 @@ class WsServer
 
   private
 
+  def accept_tls(tcp)
+    ssl = OpenSSL::SSL::SSLSocket.new(tcp, @tls)
+    ssl.sync_close = true
+    ssl.accept
+  rescue StandardError
+    tcp.close
+    raise
+  end
+
   def handle(io)
+    io = accept_tls(io) if @tls
     head = +"".b
     head << io.readpartial(65_536) until head.include?("\r\n\r\n")
     request_line, *lines = head.split("\r\n\r\n", 2).first.split("\r\n")

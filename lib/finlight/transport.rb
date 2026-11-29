@@ -195,8 +195,14 @@ module Finlight
         left
       end
 
+      # Waits on the plain socket under the TLS layer: OpenSSL::SSL::SSLSocket has #wait_readable and
+      # #wait_writable only from openssl gem 3.3 (Ruby 3.4). The TCP socket has them on every
+      # supported Ruby (io/wait). Only called after a *_nonblock call answered :wait_readable or
+      # :wait_writable, so OpenSSL holds no buffered data that a wait on the socket would miss.
       def wait(io, what, deadline)
-        ready = what == :wait_writable ? io.wait_writable(remaining(deadline)) : io.wait_readable(remaining(deadline))
+        socket = io.to_io
+        timeout = remaining(deadline)
+        ready = what == :wait_writable ? socket.wait_writable(timeout) : socket.wait_readable(timeout)
         raise Finlight::TimeoutError, "WebSocket handshake timed out" unless ready
       end
 
