@@ -86,6 +86,8 @@ puts "continue with cursor #{results.next_cursor}" if results.truncated?
 `exclude_source_types`에서는 남습니다. 둘 다 이미 받을 수 있는 소스를 좁히기만 합니다.
 `client.stream`과 `client.raw_stream`에서도 쓸 수 있습니다.
 
+`client.stream`은 `articles.search`와 같은 19개 필터(`Finlight::ARTICLE_FILTER_KEYS`)를 받습니다. `languages`(목록)와 `has_content`도 사용할 수 있으며, `has_content`는 `exclude_empty_content`를 대체합니다. `client.raw_stream`은 가공 전에 존재하는 6개(`Finlight::RAW_FILTER_KEYS`: `query`, `sources`, `exclude_sources`, `source_types`, `exclude_source_types`, `languages`)만 받습니다.
+
 ## 기사, 기업, 소스 조회
 
 ```ruby
@@ -154,6 +156,9 @@ end
 
 - `each`는 블로킹합니다. `break`로 빠져나오거나 다른 스레드에서 `stream.close`를 호출하면 소켓이 1000으로 닫히고 모든 백그라운드 스레드가 끝납니다. 스트림은 한 번만 순회할 수 있습니다.
 - `event.kind`는 `created`, `updated`, `other` 중 하나입니다. `event.raw_json`은 프레임 전체입니다.
+- `event.event_id`, `event.occurred_at`, `event.payload_version`, `event.changed_fields`는 프레임에서 읽으며, 프레임에 없으면 `nil`입니다.
+- `client_nonce:`를 넘기면 스트림의 모든 연결(재연결과 교체 이후 포함)에서 같은 nonce를 보냅니다. 넘기지 않으면 SDK가 연결마다 하나를 만듭니다.
+- 스트림이 받지 않는 키워드는 연결 전에 `Finlight::ValidationError`(`ArgumentError`이기도 함)가 되며, API와 같은 문구가 붙습니다. 예: `stream parameter "language": renamed to languages`, `raw_stream parameter "roles": not available on raw: raw is delivered before tagging`.
 - `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)`는 가공 전의 기사를 전달합니다.
   `include`를 받지 않으며 본문, 감성, 기업, 이벤트가 없습니다.
 - 스트림은 25초마다 ping을 보내고, 60초 동안 pong이 없으면 다시 연결하며, 115분 후 새 연결을 엽니다. 재연결할 때마다 같은 구독을 보내고 중복을 버립니다.
@@ -173,6 +178,7 @@ end
   `stream`에 `takeover: true`를 넘기면 가장 오래된 연결을 대체합니다.
 - 연결은 최대 2시간 유지되며, SDK는 115분 후 연결을 교체합니다. 요금제가 연결 한도에 도달해 있으면(예: 한도 1) 이전 연결이 아직 계산되어 새 연결이 거부됩니다. 이때 SDK는 이전 연결을 닫고 바로 다시 연결하므로 끊김은 연결 한 번 정도입니다. 그 연결마저 거부될 때만 평소처럼 최소 60초를 기다립니다.
 - 구독 직후 서버는 일치하는 최신 기사를 한 번 보내며, 재연결과 교체 때마다 다시 보냅니다. 오래된 기사일 수 있습니다. 이미 받았다면 중복 필터가 버립니다.
+- 중복 제거는 `eventId`를 기준으로 하며 스트림마다 캐시 하나를 둡니다(스트림 간에 공유되지 않고, 재연결과 교체를 거쳐도 유지됩니다). 최대 `Finlight::DEDUPE_CACHE_SIZE`(10000)개를 기억하고 가장 오래된 것부터 잊습니다. `dedupe_cache_size: 0`으로 중복 제거를 끌 수 있습니다. `eventId`가 없는 프레임은 매번 전달됩니다.
 - 32,000바이트를 넘는 라이브 프레임은 서버가 알림 없이 버립니다. 긴 기사에 `include: ["content"]`를 쓰면 발생할 수 있습니다. `articles.get`으로 가져오세요.
 - `connection.admitted`는 서버가 구독을 검사하기 전에 도착합니다. 구독이 수락되었다는 뜻이 아닙니다.
 
@@ -272,7 +278,7 @@ client = Finlight::Client.new(
 | `long_backoff` | 60초 |
 | `quota_reconnect`, `quota_reconnect_interval` | 켬, 1시간 |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 10000 (the most it takes; 0 turns dedupe off) |
+| `dedupe_cache_size` | 10000 (허용되는 최댓값. 0이면 중복 제거 끔) |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30초 (WebSocket 연결과 핸드셰이크) |
 | `logger` | 출력 없음 |
