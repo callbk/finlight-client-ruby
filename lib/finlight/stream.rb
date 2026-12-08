@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "digest"
 require "json"
 require "securerandom"
 
@@ -55,14 +54,15 @@ module Finlight
       @started = false
       @closed = false
       @sessions = []
-      @dedupe = {}
+      @dedupe = EventIdCache.new(config.dedupe_cache_size)
       @search_failed = 0
       @quota_attempt = 0
       @connections = 0
       @last_seen_at = nil
       @last_seen_time = nil
       @random = Random.new
-      @nonce_factory = -> { "c-#{SecureRandom.hex(8)}" }
+      fixed_nonce = frame["clientNonce"]
+      @nonce_factory = fixed_nonce ? -> { fixed_nonce } : -> { "c-#{SecureRandom.hex(8)}" }
       @supervisor = nil
     end
 
@@ -120,6 +120,7 @@ module Finlight
       end
       sessions.each { |session| session.close(1000) }
       Stream.stop_thread(supervisor)
+      @dedupe.clear
       @queue << [:end, nil]
       @on_close&.call(self)
       nil
@@ -531,26 +532,15 @@ module Finlight
       article = decode_article(frame)
       return unless article
 
-      digest = Digest::SHA256.hexdigest(canonical_json(frame.data))
-      key = [frame.event, article.id, digest].freeze
-      duplicate = @mutex.synchronize do
-        if @dedupe.key?(key)
-          @dedupe[key] = @dedupe.delete(key)
-          true
-        else
-          @dedupe[key] = true
-          @dedupe.shift while @dedupe.size > @config.dedupe_cache_size
-          false
-        end
-      end
-      if duplicate
-        @logger.debug("finlight") { "dropped a duplicate delivery" }
+      meta = frame.fields
+      if meta[:event_id] && !@dedupe.add(meta[:event_id])
+        @logger.debug("finlight") { "dropped a duplicate delivery, eventId #{meta[:event_id]}" }
         return
       end
 
       @search_failed = 0
       track_last_seen(article)
-      put(StreamEvent.new(kind: frame.kind, event: frame.event, data: article,
+      put(StreamEvent.new(kind: frame.kind, event: frame.event, data: article, **meta,
                           __raw: WireModel.deep_freeze(frame.raw)))
     end
 
@@ -569,18 +559,6 @@ module Finlight
 
       @last_seen_time = seen_time
       @last_seen_at = seen
-    end
-
-    def canonical_json(value)
-      JSON.generate(canonical(value))
-    end
-
-    def canonical(value)
-      case value
-      when Hash then value.keys.sort.to_h { |k| [k, canonical(value[k])] }
-      when Array then value.map { |v| canonical(v) }
-      else value
-      end
     end
 
     # One WebSocket connection of a stream: the subscribe, a reader thread and a ticker thread

@@ -43,7 +43,7 @@ module Finlight
       quota_reconnect: true,
       quota_reconnect_interval: 3600.0,
       search_failed_threshold: 5,
-      dedupe_cache_size: 1000,
+      dedupe_cache_size: DEDUPE_CACHE_SIZE,
       max_message_bytes: 32 * 1024 * 1024,
       connect_timeout: 30.0,
       logger: nil,
@@ -77,7 +77,8 @@ module Finlight
     # @param quota_reconnect [Boolean] wait for the monthly WebSocket quota instead of ending the stream
     # @param quota_reconnect_interval [Numeric] wait between quota attempts
     # @param search_failed_threshold [Integer] SEARCH_FAILED in a row before on_error hears about it
-    # @param dedupe_cache_size [Integer] remembered deliveries per stream
+    # @param dedupe_cache_size [Integer] eventIds a stream remembers to drop replays; 0 turns dedupe off,
+    #   more than DEDUPE_CACHE_SIZE (10000) is capped to it with one warning
     # @param max_message_bytes [Integer] largest incoming WebSocket message
     # @param connect_timeout [Numeric] WebSocket dial and handshake timeout
     # @param logger [Logger, nil] standard Logger; nil = silent
@@ -97,6 +98,7 @@ module Finlight
       @logger ||= Logger.new(nil, progname: "finlight")
       @clock ||= SystemClock.new
       validate!
+      cap_dedupe_cache_size!
       freeze
     end
 
@@ -138,13 +140,23 @@ module Finlight
       end
       positive_number!(:total_timeout) unless @total_timeout.nil?
       integer!(:max_retries, 0)
-      %i[max_pages max_response_bytes search_failed_threshold dedupe_cache_size].each { |key| integer!(key, 1) }
+      %i[max_pages max_response_bytes search_failed_threshold].each { |key| integer!(key, 1) }
+      integer!(:dedupe_cache_size, 0)
       integer!(:max_message_bytes, 16 * 1024 * 1024)
       unless %w[once off].include?(@retry_on_burst)
         raise ValidationError.new('retry_on_burst must be "once" or "off"', param: "retry_on_burst")
       end
       raise ValidationError.new("quota_reconnect must be true or false", param: "quota_reconnect") unless
         [true, false].include?(@quota_reconnect)
+    end
+
+    def cap_dedupe_cache_size!
+      return unless @dedupe_cache_size > DEDUPE_CACHE_SIZE
+
+      @logger.warn("finlight") do
+        "dedupe_cache_size #{@dedupe_cache_size} is above the maximum; using #{DEDUPE_CACHE_SIZE}"
+      end
+      @dedupe_cache_size = DEDUPE_CACHE_SIZE
     end
 
     def positive_number!(key)

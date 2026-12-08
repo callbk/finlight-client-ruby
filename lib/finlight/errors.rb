@@ -280,7 +280,7 @@ module Finlight
         constraints = constraints.to_h { |k, v| [k.to_s, v.to_s] }.freeze if constraints.is_a?(Hash)
         constraints = nil unless constraints.is_a?(Hash)
         issue = item["issue"]
-        issue = constraints.values.join("; ") if !issue.is_a?(String) && constraints && !constraints.empty?
+        issue = constraints.values.join(", ") if !issue.is_a?(String) && constraints && !constraints.empty?
         allowed = item["allowedValues"]
         FieldIssue.new(
           field: string_or_nil(item["field"]),

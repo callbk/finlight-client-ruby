@@ -51,7 +51,7 @@ RSpec.describe "Conformance R: requests" do
       if id == "R-12"
         expect { call(client, fx["sdk"]) }.to raise_error(Finlight::ValidationError) { |e|
           expect(e.param).to eq("event_type")
-          expect(e.message).to include("event_type")
+          expect(e.message).to eq(%(articles.search parameter "event_type": unknown field))
           expect(e).to be_a(ArgumentError)
         }
         expect(mock_http.requests).to eq([])

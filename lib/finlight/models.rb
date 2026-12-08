@@ -366,10 +366,29 @@ module Finlight
   # @!attribute event [String] the wire name, e.g. "article.created"
   # @!attribute data [Article, nil] nil for kind "other"
   StreamEvent = Data.define(:kind, :event, :data) do
-    def initialize(kind:, event:, data:, __raw: nil)
+    # The frame metadata (event_id, occurred_at, payload_version, changed_fields) is not a member:
+    # to_h, ==, members and pattern matching stay as they were. Each is nil when the frame has none.
+    def initialize(kind:, event:, data:, event_id: nil, occurred_at: nil, payload_version: nil,
+                   changed_fields: nil, __raw: nil)
       @__raw_json = __raw
+      @event_id = event_id
+      @occurred_at = occurred_at
+      @payload_version = payload_version
+      @changed_fields = changed_fields
       super(kind: kind, event: event, data: data)
     end
+
+    # @return [String, nil] id of this event (`eventId`); the same on every replay of it
+    attr_reader :event_id
+
+    # @return [String, nil] when the event happened (`occurredAt`, ISO 8601)
+    attr_reader :occurred_at
+
+    # @return [Integer, nil] `payloadVersion` of the frame
+    attr_reader :payload_version
+
+    # @return [Array<String>, nil] the fields an article.updated changed (`changedFields`)
+    attr_reader :changed_fields
 
     # @return [Hash] the whole frame as JSON
     def raw_json

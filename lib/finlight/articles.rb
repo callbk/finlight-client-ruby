@@ -23,7 +23,7 @@ module Finlight
                categories: nil, has_content: nil, roles: nil, min_relevance: nil, event_types: nil,
                event_directions: nil, min_importance: nil, sectors: nil, company_countries: nil, exchanges: nil,
                order_by: nil, order: nil, limit: nil, cursor: nil, include: nil, **unknown)
-      Params.reject_unknown!(unknown, "articles.search")
+      Params.reject_unknown!(unknown, "articles.search", :search)
       body = Params.search_body(
         query: query, sources: sources, opt_in_sources: opt_in_sources, exclude_sources: exclude_sources,
         source_types: source_types, exclude_source_types: exclude_source_types, from: from, to: to,
@@ -47,7 +47,7 @@ module Finlight
                    event_directions: nil, min_importance: nil, sectors: nil, company_countries: nil,
                    exchanges: nil, order_by: nil, order: nil, limit: nil, cursor: nil, include: nil,
                    max_pages: nil, **unknown)
-      Params.reject_unknown!(unknown, "articles.search_all")
+      Params.reject_unknown!(unknown, "articles.search_all", :search)
       max_pages = @config.max_pages if max_pages.nil?
       unless max_pages.is_a?(Integer) && max_pages >= 1
         raise ValidationError.new("max_pages must be an Integer >= 1", param: "max_pages")

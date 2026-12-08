@@ -86,6 +86,8 @@ puts "continue with cursor #{results.next_cursor}" if results.truncated?
 `exclude_source_types` では残ります。どちらも受け取れるソースを狭めるだけです。
 `client.stream` と `client.raw_stream` でも使えます。
 
+`client.stream` は `articles.search` と同じ 19 個のフィルター（`Finlight::ARTICLE_FILTER_KEYS`）を受け取ります。`languages`（リスト）と `has_content` も使えます。`has_content` は `exclude_empty_content` の後継です。`client.raw_stream` は加工前に存在する 6 個（`Finlight::RAW_FILTER_KEYS`：`query`、`sources`、`exclude_sources`、`source_types`、`exclude_source_types`、`languages`）だけを受け取ります。
+
 ## 記事・企業・ソースを参照する
 
 ```ruby
@@ -137,7 +139,7 @@ article.raw_json            # the JSON as received, unknown keys included
 ```ruby
 stream = client.stream(
   query: "ticker:NVDA",
-  language: "en",
+  languages: ["en"],
   exclude_source_types: [Finlight::SourceType::BLOG],
   include: ["companies", "events"],
   include_updates: true,
@@ -154,7 +156,10 @@ end
 
 - `each` はブロックします。`break` で抜けるか、別スレッドから `stream.close` を呼ぶと、ソケットは 1000 で閉じ、すべてのバックグラウンドスレッドが終了します。ストリームは 1 回だけ反復できます。
 - `event.kind` は `created`、`updated`、`other` のいずれかです。`event.raw_json` はフレーム全体です。
-- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, language:, include_updates:)` は加工前の記事を配信します。
+- `event.event_id`、`event.occurred_at`、`event.payload_version`、`event.changed_fields` はフレームから読み取られ、フレームに無い場合は `nil` です。
+- `client_nonce:` を渡すと、ストリームのすべての接続（再接続や入れ替えの後も）で同じノンスを送ります。渡さない場合、SDK は接続ごとに 1 つ作ります。
+- ストリームが受け付けないキーワードは、接続前に `Finlight::ValidationError`（`ArgumentError` でもある）になり、API と同じ文言が付きます。例：`stream parameter "language": renamed to languages`、`raw_stream parameter "roles": not available on raw: raw is delivered before tagging`。
+- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)` は加工前の記事を配信します。
   `include` は受け付けず、本文、センチメント、企業、イベントはありません。
 - ストリームは 25 秒ごとに ping を送り、60 秒 pong がなければ再接続し、115 分後に新しい接続を開きます。再接続のたびに同じ購読を送り、重複を捨てます。
 - 自動で過去分を取り直すことはしません。`on_reconnect` は最後に見た `availableAt`（raw では `firstSeenAt`）を渡します。
@@ -173,6 +178,7 @@ end
   `stream` に `takeover: true` を渡すと最も古い接続を置き換えます。
 - 接続の寿命は最長 2 時間で、SDK は 115 分後に接続を入れ替えます。プランが接続数の上限に達している場合（上限 1 など）、古い接続もまだ数えられるため新しい接続は拒否されます。そのとき SDK は古い接続を閉じてすぐに接続し直すので、途切れるのは接続 1 回分ほどです。その接続も拒否された場合にだけ、通常どおり 60 秒以上待ちます。
 - 購読直後、サーバーは一致する最新の記事を 1 回送ります。再接続や入れ替えのたびにも送られます。古い記事のこともあります。すでに受け取っていれば重複フィルターが捨てます。
+- 重複除去は `eventId` に基づき、ストリームごとに 1 つのキャッシュを持ちます（ストリーム間で共有されず、再接続や入れ替えをまたいで保持されます）。最大 `Finlight::DEDUPE_CACHE_SIZE`（10000）件を記憶し、古いものから忘れます。`dedupe_cache_size: 0` で重複除去を止められます。`eventId` の無いフレームは毎回配信されます。
 - 32,000 バイトを超えるライブフレームはサーバーが通知なしに捨てます。長い記事で `include: ["content"]` を使うと起こり得ます。`articles.get` で取得してください。
 - `connection.admitted` はサーバーが購読を検査する前に届きます。購読が受け付けられたことは意味しません。
 
@@ -272,7 +278,7 @@ client = Finlight::Client.new(
 | `long_backoff` | 60 秒 |
 | `quota_reconnect`、`quota_reconnect_interval` | 有効、1 時間 |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 1000 |
+| `dedupe_cache_size` | 10000（最大値。0 で重複除去を無効化） |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30 秒（WebSocket の接続とハンドシェイク） |
 | `logger` | 出力なし |
@@ -286,7 +292,7 @@ client = Finlight::Client.new(
 `send_text`、`receive`、`close(code)` を持つ接続を返す callable を渡します（`Finlight::Transport` 参照）。ヘッダー名は渡されたとおりに送ってください。
 ゲートウェイは小文字の `x-api-key` を必要とします。SDK は自分が作っていないクライアントを閉じません。組み込みトランスポートは環境変数のプロキシ設定を読みません。
 
-すべての REST リクエストと WebSocket 接続は `User-Agent: finlight-client-ruby/1.0.0` と `x-client-version: 1.0.0` を送ります。
+すべての REST リクエストと WebSocket 接続は `User-Agent: finlight-client-ruby/1.1.0` と `x-client-version: 1.1.0` を送ります。
 
 ## ログ
 

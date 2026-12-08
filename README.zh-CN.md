@@ -86,6 +86,8 @@ puts "continue with cursor #{results.next_cursor}" if results.truncated?
 两者只会缩小你已能获取的来源范围。
 `client.stream` 和 `client.raw_stream` 也支持这两个参数。
 
+`client.stream` 接受与 `articles.search` 相同的 19 个筛选条件（`Finlight::ARTICLE_FILTER_KEYS`），包括 `languages`（列表）和 `has_content`；`has_content` 取代了 `exclude_empty_content`。`client.raw_stream` 只接受加工前就存在的 6 个（`Finlight::RAW_FILTER_KEYS`：`query`、`sources`、`exclude_sources`、`source_types`、`exclude_source_types`、`languages`）。
+
 ## 查询文章、公司和来源
 
 ```ruby
@@ -137,7 +139,7 @@ article.raw_json            # the JSON as received, unknown keys included
 ```ruby
 stream = client.stream(
   query: "ticker:NVDA",
-  language: "en",
+  languages: ["en"],
   exclude_source_types: [Finlight::SourceType::BLOG],
   include: ["companies", "events"],
   include_updates: true,
@@ -154,7 +156,10 @@ end
 
 - `each` 会阻塞。用 `break` 退出，或在另一个线程中调用 `stream.close`：套接字以 1000 关闭，所有后台线程结束。流只能遍历一次。
 - `event.kind` 为 `created`、`updated` 或 `other`。`event.raw_json` 是完整的帧。
-- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, language:, include_updates:)` 推送未经加工的文章。
+- `event.event_id`、`event.occurred_at`、`event.payload_version` 和 `event.changed_fields` 取自帧；帧中没有时为 `nil`。
+- 传入 `client_nonce:` 后，流的每个连接（包括重连和轮换之后）都发送同一个 nonce。不传时，SDK 为每个连接生成一个。
+- 流不接受的关键字会在连接之前抛出 `Finlight::ValidationError`（同时也是 `ArgumentError`），并附带与 API 相同的说明，例如 `stream parameter "language": renamed to languages`、`raw_stream parameter "roles": not available on raw: raw is delivered before tagging`。
+- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)` 推送未经加工的文章。
   它不接受 `include`，没有正文、情绪、公司或事件。
 - 流每 25 秒发送一次 ping，60 秒内没有 pong 时重新连接，115 分钟后建立新连接。每次重连后发送相同的订阅并丢弃重复项。
 - 不会自动补数据。`on_reconnect` 提供你看到的最新 `availableAt`（raw：`firstSeenAt`）。可用
@@ -173,6 +178,7 @@ end
   向 `stream` 传入 `takeover: true` 可替换最旧的连接。
 - 连接最长存活 2 小时，SDK 在 115 分钟后轮换连接。如果你的套餐已达到连接上限（例如上限为 1），旧连接仍被计入，新连接会被拒绝；SDK 随即关闭旧连接并立即重新连接，中断时间大约只有一次连接的长度。只有这次连接也被拒绝时，才会按常规至少等待 60 秒。
 - 订阅后，服务器会立即发送一次最新的匹配文章，每次重连和轮换后也会发送。它可能是旧文章；如果你已收到过，重复过滤会将其丢弃。
+- 去重依据帧的 `eventId`，每个流有一个缓存（流之间不共享，重连和轮换后保留）。最多记住 `Finlight::DEDUPE_CACHE_SIZE`（10000）个 id，最旧的先被遗忘；`dedupe_cache_size: 0` 可关闭去重。没有 `eventId` 的帧每次都会投递。
 - 超过 32,000 字节的实时帧会被服务器静默丢弃。使用 `include: ["content"]` 且文章很长时可能发生，请用 `articles.get` 获取。
 - `connection.admitted` 在服务器检查订阅之前到达，并不表示订阅已被接受。
 
@@ -272,7 +278,7 @@ client = Finlight::Client.new(
 | `long_backoff` | 60 秒 |
 | `quota_reconnect`、`quota_reconnect_interval` | 开启、1 小时 |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 1000 |
+| `dedupe_cache_size` | 10000（上限；0 表示关闭去重） |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30 秒（WebSocket 连接与握手） |
 | `logger` | 静默 |
@@ -286,7 +292,7 @@ client = Finlight::Client.new(
 （参见 `Finlight::Transport`）。请严格按给定的名称发送头：网关需要小写的 `x-api-key`。SDK 绝不关闭不是它创建的客户端。
 内置传输不读取环境变量中的代理设置。
 
-每个 REST 请求和 WebSocket 连接都会发送 `User-Agent: finlight-client-ruby/1.0.0` 和 `x-client-version: 1.0.0`。
+每个 REST 请求和 WebSocket 连接都会发送 `User-Agent: finlight-client-ruby/1.1.0` 和 `x-client-version: 1.1.0`。
 
 ## 日志
 

@@ -2,7 +2,7 @@
 
 module Finlight
   # SDK version. The single source for the gem version, the User-Agent and x-client-version.
-  VERSION = "1.0.0"
+  VERSION = "1.1.0"
 
   # The only payloadVersion this SDK speaks: subscribe frames always carry the JSON integer 3.
   PAYLOAD_VERSION = 3

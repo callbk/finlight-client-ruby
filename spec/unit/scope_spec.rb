@@ -18,13 +18,13 @@ RSpec.describe "v3-only scope" do
     bodies = [mock_http.requests[0].body]
     bodies << JSON.generate(FinlightInternal::Params.subscribe_frame(
                               { query: "q", sources: ["a"], exclude_sources: ["b"], opt_in_sources: ["c"],
-                                source_types: ["newswire"], exclude_source_types: ["blog"], language: "en",
+                                source_types: ["newswire"], exclude_source_types: ["blog"], languages: ["en"],
                                 tickers: ["X"], countries: ["US"], categories: ["markets"],
-                                exclude_empty_content: true, include_updates: true, include: ["content"] }, raw: false
+                                has_content: true, include_updates: true, include: ["content"] }, raw: false
                             ))
     bodies << JSON.generate(FinlightInternal::Params.subscribe_frame(
                               { query: "q", sources: ["a"], exclude_sources: ["b"], source_types: ["newswire"],
-                                exclude_source_types: ["blog"], language: "en", include_updates: false }, raw: true
+                                exclude_source_types: ["blog"], languages: ["en"], include_updates: false }, raw: true
                             ))
     bodies.each do |body|
       legacy.each { |key| expect(body).not_to include("\"#{key}\"") }
@@ -43,7 +43,7 @@ RSpec.describe "v3-only scope" do
   it "keeps v1/v2 names out of the library source" do
     pattern = Regexp.union([%r{/v1/}, %r{/v2/}, /sendArticle/i, /admin_kick/i] +
                            spellings.map { |s| /#{Regexp.escape(s)}/i })
-    allowed = %w[lib/finlight/frames.rb lib/finlight/webhooks.rb]
+    allowed = %w[lib/finlight/frames.rb lib/finlight/webhooks.rb lib/finlight/key_issues.rb]
     hits = Dir.glob(File.join(Kit::ROOT, "lib", "**", "*.rb")).flat_map do |path|
       rel = path.delete_prefix("#{Kit::ROOT}/")
       File.readlines(path).each_with_index.filter_map do |line, i|
@@ -55,7 +55,7 @@ RSpec.describe "v3-only scope" do
 
   it "keeps the internal building blocks out of the public API (sdk-style name table)" do
     %w[USER_AGENT SystemClock TimeParse WireModel TimeReaders EntryList Decode Params ErrorParser HttpTransport
-       Frames].each do |name|
+       Frames EventIdCache KeyIssues].each do |name|
       expect { Finlight.const_get(name) && eval("Finlight::#{name}", binding, __FILE__, __LINE__) } # rubocop:disable Security/Eval
         .to raise_error(NameError, /private constant/)
     end

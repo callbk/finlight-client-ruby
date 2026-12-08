@@ -42,23 +42,32 @@ module Finlight
     end
     alias to_s inspect
 
-    # Opens an enriched stream (`<wss_url>`). Nothing connects until you iterate it.
+    # Opens an enriched stream (`<wss_url>`). Nothing connects until you iterate it. It takes the
+    # same filters as articles.search (Finlight::ARTICLE_FILTER_KEYS), plus `include`,
+    # `include_updates` and `client_nonce`.
     #
     # Hooks: on_admitted(AdmittedInfo), on_reconnect(ReconnectInfo), on_error(Error),
     # on_quota_wait(QuotaWaitInfo). They run on the iterating thread.
     #
+    # @param client_nonce [String, nil] sent on every connection of this stream; without it the SDK
+    #   makes one per connection
     # @param takeover [Boolean] replace the stalest connection when your connection limit is reached
     # @return [Stream]
-    def stream(query: nil, sources: nil, exclude_sources: nil, opt_in_sources: nil, source_types: nil,
-               exclude_source_types: nil, language: nil, tickers: nil, countries: nil, categories: nil,
-               exclude_empty_content: nil, include_updates: nil, include: nil, takeover: false, on_admitted: nil,
-               on_reconnect: nil, on_error: nil, on_quota_wait: nil, **unknown)
-      Params.reject_unknown!(unknown, "stream")
+    def stream(query: nil, sources: nil, opt_in_sources: nil, exclude_sources: nil, source_types: nil,
+               exclude_source_types: nil, languages: nil, tickers: nil, countries: nil, categories: nil,
+               has_content: nil, roles: nil, min_relevance: nil, sectors: nil, company_countries: nil,
+               exchanges: nil, event_types: nil, event_directions: nil, min_importance: nil, include: nil,
+               include_updates: nil, client_nonce: nil, takeover: false, on_admitted: nil, on_reconnect: nil,
+               on_error: nil, on_quota_wait: nil, **unknown)
+      Params.reject_unknown!(unknown, "stream", :stream)
       frame = Params.subscribe_frame(
-        { query: query, sources: sources, exclude_sources: exclude_sources, opt_in_sources: opt_in_sources,
-          source_types: source_types, exclude_source_types: exclude_source_types, language: language,
-          tickers: tickers, countries: countries, categories: categories,
-          exclude_empty_content: exclude_empty_content, include_updates: include_updates, include: include },
+        { query: query, sources: sources, opt_in_sources: opt_in_sources, exclude_sources: exclude_sources,
+          source_types: source_types, exclude_source_types: exclude_source_types, languages: languages,
+          tickers: tickers, countries: countries, categories: categories, has_content: has_content, roles: roles,
+          min_relevance: min_relevance, sectors: sectors, company_countries: company_countries,
+          exchanges: exchanges, event_types: event_types, event_directions: event_directions,
+          min_importance: min_importance, include: include, include_updates: include_updates,
+          client_nonce: client_nonce },
         raw: false
       )
       open_stream(frame, false, takeover, on_admitted: on_admitted, on_reconnect: on_reconnect, on_error: on_error,
@@ -66,20 +75,18 @@ module Finlight
     end
 
     # Opens a raw stream (`<wss_url>/raw`): articles before enrichment, without content, sentiment,
-    # companies or events. It takes no `include`.
+    # companies or events. It takes the raw filters (Finlight::RAW_FILTER_KEYS), `include_updates`
+    # and `client_nonce`, and no `include`.
     #
     # @return [Stream]
     def raw_stream(query: nil, sources: nil, exclude_sources: nil, source_types: nil, exclude_source_types: nil,
-                   language: nil, include_updates: nil, takeover: false, on_admitted: nil, on_reconnect: nil,
-                   on_error: nil, on_quota_wait: nil, **unknown)
-      if unknown.key?(:include)
-        raise ValidationError.new("raw streams take no include: the server would close the connection",
-                                  param: "include")
-      end
-      Params.reject_unknown!(unknown, "raw_stream")
+                   languages: nil, include_updates: nil, client_nonce: nil, takeover: false, on_admitted: nil,
+                   on_reconnect: nil, on_error: nil, on_quota_wait: nil, **unknown)
+      Params.reject_unknown!(unknown, "raw_stream", :raw)
       frame = Params.subscribe_frame(
         { query: query, sources: sources, exclude_sources: exclude_sources, source_types: source_types,
-          exclude_source_types: exclude_source_types, language: language, include_updates: include_updates },
+          exclude_source_types: exclude_source_types, languages: languages, include_updates: include_updates,
+          client_nonce: client_nonce },
         raw: true
       )
       open_stream(frame, true, takeover, on_admitted: on_admitted, on_reconnect: on_reconnect, on_error: on_error,
