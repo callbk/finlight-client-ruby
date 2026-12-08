@@ -9,10 +9,15 @@
 class SessionEngine
   include RSpec::Matchers
 
-  FORBIDDEN = %w[includeContent includeEntities extended].freeze
-  ENRICHED_KEYS = %w[include query sources excludeSources optInSources sourceTypes excludeSourceTypes language
-                     tickers countries categories excludeEmptyContent includeUpdates].freeze
-  RAW_KEYS = %w[query sources excludeSources sourceTypes excludeSourceTypes language includeUpdates].freeze
+  # Keys of a kit frame that the SDK refuses locally (S-07, S-30, S-31): the session still plays the
+  # server's answer, but the SDK never sends them.
+  FORBIDDEN = %w[includeContent includeEntities extended language limit].freeze
+  ENRICHED_KEYS = (%w[include includeUpdates] + Finlight::ARTICLE_FILTER_KEYS.map do |key|
+    Kit.snake(key.to_s).gsub(/_([a-z])/) { Regexp.last_match(1).upcase }
+  end).freeze
+  RAW_KEYS = (%w[includeUpdates] + Finlight::RAW_FILTER_KEYS.map do |key|
+    key.to_s.gsub(/_([a-z])/) { Regexp.last_match(1).upcase }
+  end).freeze
   DEFAULT_FRAME = { "payloadVersion" => 3, "query" => "ticker:XMPL", "clientNonce" => "c-kit-1" }.freeze
   QUOTA_REFUSAL = [403, '{"message":"WebSocket quota exceeded for the current period"}'].freeze
 
@@ -26,6 +31,7 @@ class SessionEngine
     @steps = fixture["steps"]
     @client_config = fixture.fetch("clientConfig", {})
     @items = Thread::Queue.new
+    @log = StringIO.new
     @errors = []
     @admitted = []
     @admitted_seen = 0
@@ -65,7 +71,8 @@ class SessionEngine
   def start
     allowed = @raw ? RAW_KEYS : ENRICHED_KEYS
     args = @first_frame.slice(*allowed).to_h { |k, v| [Kit.snake(k).to_sym, v] }
-    options = { api_key: api_key, base_url: "http://127.0.0.1:9", wss_url: @server.url, clock: @clock }
+    options = { api_key: api_key, base_url: "http://127.0.0.1:9", wss_url: @server.url, clock: @clock,
+                logger: Logger.new(@log, level: Logger::DEBUG) }
     options[:quota_reconnect] = @client_config["quotaReconnect"] if @client_config.key?("quotaReconnect")
     client = Finlight::Client.new(**options)
     hooks = {
@@ -242,6 +249,7 @@ class SessionEngine
     expect(event.kind).to eq(step["kind"])
     expect(event.data).to be_a(Finlight::Article)
     expect(event.data.id).to eq(step["id"]) if step.key?("id")
+    expect(event.event_id).to eq(step["eventId"]) if step.key?("eventId")
     expect(event.raw_json["data"]["id"]).to eq(event.data.id)
     return unless @raw
 
@@ -251,9 +259,11 @@ class SessionEngine
             article.events_present?]).to eq([false, false, false, false])
   end
 
-  def expect_duplicateDropped(_step, _rest)
+  # The drop is logged with the eventId; nothing reaches the iteration.
+  def expect_duplicateDropped(step, _rest)
     settle
     expect(@items.empty?).to be(true)
+    expect(@log.string).to include("dropped a duplicate delivery, eventId #{step["eventId"]}") if step.key?("eventId")
   end
 
   def expect_logOnly(step, _rest)

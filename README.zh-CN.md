@@ -137,7 +137,7 @@ article.raw_json            # the JSON as received, unknown keys included
 ```ruby
 stream = client.stream(
   query: "ticker:NVDA",
-  language: "en",
+  languages: ["en"],
   exclude_source_types: [Finlight::SourceType::BLOG],
   include: ["companies", "events"],
   include_updates: true,
@@ -154,7 +154,7 @@ end
 
 - `each` 会阻塞。用 `break` 退出，或在另一个线程中调用 `stream.close`：套接字以 1000 关闭，所有后台线程结束。流只能遍历一次。
 - `event.kind` 为 `created`、`updated` 或 `other`。`event.raw_json` 是完整的帧。
-- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, language:, include_updates:)` 推送未经加工的文章。
+- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)` 推送未经加工的文章。
   它不接受 `include`，没有正文、情绪、公司或事件。
 - 流每 25 秒发送一次 ping，60 秒内没有 pong 时重新连接，115 分钟后建立新连接。每次重连后发送相同的订阅并丢弃重复项。
 - 不会自动补数据。`on_reconnect` 提供你看到的最新 `availableAt`（raw：`firstSeenAt`）。可用
@@ -272,7 +272,7 @@ client = Finlight::Client.new(
 | `long_backoff` | 60 秒 |
 | `quota_reconnect`、`quota_reconnect_interval` | 开启、1 小时 |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 1000 |
+| `dedupe_cache_size` | 10000 (the most it takes; 0 turns dedupe off) |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30 秒（WebSocket 连接与握手） |
 | `logger` | 静默 |
@@ -286,7 +286,7 @@ client = Finlight::Client.new(
 （参见 `Finlight::Transport`）。请严格按给定的名称发送头：网关需要小写的 `x-api-key`。SDK 绝不关闭不是它创建的客户端。
 内置传输不读取环境变量中的代理设置。
 
-每个 REST 请求和 WebSocket 连接都会发送 `User-Agent: finlight-client-ruby/1.0.0` 和 `x-client-version: 1.0.0`。
+每个 REST 请求和 WebSocket 连接都会发送 `User-Agent: finlight-client-ruby/1.1.0` 和 `x-client-version: 1.1.0`。
 
 ## 日志
 

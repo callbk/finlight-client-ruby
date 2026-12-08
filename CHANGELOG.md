@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+The stream takes the same filters as search. Only the renamed stream filters break; everything else is additive.
+
+Contract kit: 3.1.0-rc.2.
+
+### Breaking
+
+- `stream` and `raw_stream`: `language` (one string) is now `languages` (a list, `["en"]` by default on the server, several languages are delivered live).
+- `stream` only: `exclude_empty_content` is now `has_content`. `raw_stream` never had `exclude_empty_content` and takes no `has_content` (raw is delivered before tagging).
+- Why a minor release: since the server update for this release, the v3 stream rejects the old names with `VALIDATION_FAILED` (no aliases), so code with the old names fails at runtime on any SDK version. The SDK now raises `Finlight::ValidationError` for them before the dial, with the issue `renamed to languages` or `renamed to has_content`.
+
+### Added
+
+- One filter set for `articles.search`, `stream` and `raw_stream`: `Finlight::ARTICLE_FILTER_KEYS` (the 19 filters) and `Finlight::RAW_FILTER_KEYS` (the 6 raw filters). `stream` now takes `languages`, `has_content`, `roles`, `min_relevance`, `sectors`, `company_countries`, `exchanges`, `event_types`, `event_directions` and `min_importance`; `raw_stream` takes `languages`.
+- `client_nonce:` on `stream` and `raw_stream`. When set, exactly this value is sent on every connection of the stream (also after a reconnect or a rotation). Without it the SDK makes one per connection, as before.
+- Frame metadata on `StreamEvent`: `event_id`, `occurred_at`, `payload_version` and `changed_fields` (each `nil` when the frame has none). They are readers next to the members, so `members`, `to_h` and `==` of a `StreamEvent` do not change.
+- `Finlight::DEDUPE_CACHE_SIZE` (10000), the most `eventId` values a stream remembers.
+- Unknown keywords raise `Finlight::ValidationError` (still an `ArgumentError`) with `param` set to the key and the issue text of the contract, for example `stream parameter "limit": not available on a stream`, `raw_stream parameter "roles": not available on raw: raw is delivered before tagging`, `articles.search parameter "extended": use include with payloadVersion 3`. Before, the message was `<method> does not take "<key>"`.
+
+### Changed
+
+- Duplicates are dropped by `eventId` (contract 3.3), one cache per stream. It survives reconnects and rotations and is never shared between streams. A frame without `eventId` is delivered without dedupe. Before, the key was the event name, the article id and a hash of the data.
+- `dedupe_cache_size` defaults to 10000 (was 1000). A larger value is capped to 10000 with one warning when the config is built. `0` turns dedupe off (it was rejected before).
+- `raw_stream(include: nil)` is accepted and means not set, like every `nil` (it raised before). Any other `include` on a raw stream still raises, now with the values named.
+- `languages: []` and `min_relevance` outside 0 to 1 are checked locally on streams too, as on search.
+
 ## 1.0.0 (2026-11-29)
 
 **Breaking release.** 1.0.0 speaks only the finlight API v3 (REST `/v3`, WebSocket `payloadVersion` 3,

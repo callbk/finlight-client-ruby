@@ -54,8 +54,8 @@ RSpec.describe "Conformance D: decode" do
         expect(article.companies_present?).to be(false)
         expect(article.events.map(&:company_ids)).to all(be_nil)
       when "D-07"
-        expect(article.published_at).to eq("1970-01-01T00:00:00.000Z")
-        expect(article.published_at_time.year).to eq(1970)
+        expect(article.published_at).to be_nil
+        expect(article.published_at_time).to be_nil
         expect(article.summary).to be_nil
         expect(article.first_seen_at).to be_nil
         expect(article.companies[0].role).to be_nil

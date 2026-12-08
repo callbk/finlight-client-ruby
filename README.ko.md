@@ -137,7 +137,7 @@ article.raw_json            # the JSON as received, unknown keys included
 ```ruby
 stream = client.stream(
   query: "ticker:NVDA",
-  language: "en",
+  languages: ["en"],
   exclude_source_types: [Finlight::SourceType::BLOG],
   include: ["companies", "events"],
   include_updates: true,
@@ -154,7 +154,7 @@ end
 
 - `each`는 블로킹합니다. `break`로 빠져나오거나 다른 스레드에서 `stream.close`를 호출하면 소켓이 1000으로 닫히고 모든 백그라운드 스레드가 끝납니다. 스트림은 한 번만 순회할 수 있습니다.
 - `event.kind`는 `created`, `updated`, `other` 중 하나입니다. `event.raw_json`은 프레임 전체입니다.
-- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, language:, include_updates:)`는 가공 전의 기사를 전달합니다.
+- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)`는 가공 전의 기사를 전달합니다.
   `include`를 받지 않으며 본문, 감성, 기업, 이벤트가 없습니다.
 - 스트림은 25초마다 ping을 보내고, 60초 동안 pong이 없으면 다시 연결하며, 115분 후 새 연결을 엽니다. 재연결할 때마다 같은 구독을 보내고 중복을 버립니다.
 - 누락분을 자동으로 채우지 않습니다. `on_reconnect`는 마지막으로 본 `availableAt`(raw는 `firstSeenAt`)을 전달합니다.
@@ -272,7 +272,7 @@ client = Finlight::Client.new(
 | `long_backoff` | 60초 |
 | `quota_reconnect`, `quota_reconnect_interval` | 켬, 1시간 |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 1000 |
+| `dedupe_cache_size` | 10000 (the most it takes; 0 turns dedupe off) |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30초 (WebSocket 연결과 핸드셰이크) |
 | `logger` | 출력 없음 |
@@ -286,7 +286,7 @@ client = Finlight::Client.new(
 `close(code)`가 있는 연결을 반환하는 callable을 넘깁니다(`Finlight::Transport` 참고). 헤더 이름은 주어진 그대로 보내세요.
 게이트웨이는 소문자 `x-api-key`가 필요합니다. SDK는 자신이 만들지 않은 클라이언트를 닫지 않습니다. 내장 전송은 환경 변수의 프록시 설정을 읽지 않습니다.
 
-모든 REST 요청과 WebSocket 연결은 `User-Agent: finlight-client-ruby/1.0.0`과 `x-client-version: 1.0.0`을 보냅니다.
+모든 REST 요청과 WebSocket 연결은 `User-Agent: finlight-client-ruby/1.1.0`과 `x-client-version: 1.1.0`을 보냅니다.
 
 ## 로깅
 

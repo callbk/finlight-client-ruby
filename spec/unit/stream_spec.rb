@@ -15,6 +15,10 @@ RSpec.describe "streams" do
     wait_until("background threads to end") { finlight_threads.empty? }
   end
 
+  def raw_frame(event_id, event)
+    { "eventId" => event_id, "event" => event, "payloadVersion" => 3, "data" => raw_article }
+  end
+
   def client(**options)
     Finlight::Client.new(api_key: Kit::KEY, wss_url: server.url, clock: clock, **options)
   end
@@ -36,7 +40,7 @@ RSpec.describe "streams" do
     config = Finlight::Config.new(api_key: "k")
     expect([config.ping_interval, config.watchdog_timeout, config.rotation_interval]).to eq([25.0, 60.0, 6900.0])
     expect(config.max_message_bytes).to be >= 16 * 1024 * 1024
-    expect(config.dedupe_cache_size).to eq(1000)
+    expect(config.dedupe_cache_size).to eq(10_000)
     expect(config.quota_reconnect).to be(true)
     expect(config.quota_reconnect_interval).to eq(3600.0)
   end
@@ -94,15 +98,15 @@ RSpec.describe "streams" do
     expect(conn.recv).not_to have_key("include")
     expect(conn.path).to eq("/raw")
     conn.send_frame(admitted_frame)
-    conn.send_frame({ "event" => "article.created", "payloadVersion" => 3, "data" => raw_article })
+    conn.send_frame(raw_frame("evt_1", "article.created"))
     expect(items.pop(timeout: 3).kind).to eq("created")
     conn.close(1001) # an unexpected close: reconnect
     wait_until("the redial") { server.dial_count == 2 || clock.next_deadline }
     clock.advance(clock.next_deadline - clock.now) if server.dial_count < 2
     conn2 = server.next_connection
     conn2.recv
-    conn2.send_frame({ "event" => "article.created", "payloadVersion" => 3, "data" => raw_article })
-    conn2.send_frame({ "event" => "article.updated", "payloadVersion" => 3, "data" => raw_article })
+    conn2.send_frame(raw_frame("evt_1", "article.created"))
+    conn2.send_frame(raw_frame("evt_2", "article.updated"))
     expect(items.pop(timeout: 3).kind).to eq("updated") # the replayed created was dropped
     expect(reconnects.size).to eq(1)
     expect(reconnects[0].reason).to eq("closed")

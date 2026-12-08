@@ -37,6 +37,22 @@ RSpec.describe "Conformance S: WebSocket sessions" do
         expect(engine.reconnects.last.reason).to eq("watchdog")
       when "S-10"
         expect(engine.reconnects.last.reason).to eq("quota_exceeded")
+      when "S-30", "S-31"
+        # The SDK never sends these keys: it refuses them before any dial, and the session plays
+        # the server's answer to a client that did send them.
+        key = id == "S-30" ? :language : :limit
+        issue = id == "S-30" ? "renamed to languages" : "not available on a stream"
+        local = Finlight::Client.new(api_key: Kit::KEY, wss_url: server.url, clock: clock)
+        expect { local.stream(key => key == :limit ? 10 : "en") }
+          .to raise_error(Finlight::ValidationError, %(stream parameter "#{key}": #{issue}))
+        expect(server.dial_count).to eq(1)
+        error = engine.terminal.errors[0]
+        expect([error.field, error.issue]).to eq([key.to_s, issue])
+        expect(error.constraints).to eq({ key.to_s => issue })
+      when "S-32"
+        expect(engine.terminal.errors[0].field).to eq("badQuery")
+        expect(engine.terminal.errors[0].issue).to eq("Unexpected end of input")
+        expect(server.dial_count).to eq(1)
       when "S-29"
         # Unknown values are sent as given (like search); the server's answer carries the allowed values.
         issue = engine.terminal.errors[0]
@@ -72,10 +88,9 @@ RSpec.describe "Conformance S: WebSocket sessions" do
       clock.advance(3600.0) # the quota is back: accepted, the same subscribe again
       wait_until("the dial after the quota came back") { server.dial_count > before }
       conn = server.next_connection
-      expect(conn.recv).to eq(engine.sdk_frame(SessionEngine::DEFAULT_FRAME.merge(
-                                                 "include" => %w[companies
-                                                                 events], "language" => "en", "includeUpdates" => true
-                                               )))
+      first = SessionEngine::DEFAULT_FRAME.merge("include" => %w[companies events], "languages" => ["en"],
+                                                 "includeUpdates" => true)
+      expect(conn.recv).to eq(engine.sdk_frame(first))
     ensure
       engine.close
     end

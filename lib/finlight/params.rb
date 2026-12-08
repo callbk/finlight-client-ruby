@@ -15,11 +15,19 @@ module Finlight
       raise ValidationError.new(message, param: param)
     end
 
-    def reject_unknown!(unknown, method)
+    # Fails on the first keyword the method does not take. `channel` is :search, :stream or :raw.
+    # On a raw stream `include` is caught first (any value but nil, also an empty list).
+    def reject_unknown!(unknown, method, channel)
       return if unknown.nil? || unknown.empty?
 
-      key = unknown.keys.first.to_s
-      fail!("#{method} does not take #{key.inspect}", key)
+      if channel == :raw
+        include_entry = unknown.find { |k, _| k.to_s == "include" }
+        raise KeyIssues.raw_include_error(method, include_entry[1]) if include_entry && !include_entry[1].nil?
+
+        unknown = unknown.reject { |k, _| k.to_s == "include" }
+      end
+      key = unknown.keys.first
+      raise KeyIssues.error(method, channel, key) if key
     end
 
     def string!(value, name, max: nil, non_empty: false)
@@ -92,19 +100,37 @@ module Finlight
       JSON.generate(hash)
     end
 
-    SEARCH_KEYS = {
-      query: "query", sources: "sources", opt_in_sources: "optInSources", exclude_sources: "excludeSources",
-      source_types: "sourceTypes", exclude_source_types: "excludeSourceTypes", from: "from", to: "to",
-      languages: "languages", tickers: "tickers", countries: "countries", categories: "categories",
-      has_content: "hasContent", roles: "roles", min_relevance: "minRelevance",
-      event_types: "eventTypes", event_directions: "eventDirections", min_importance: "minImportance",
-      sectors: "sectors", company_countries: "companyCountries", exchanges: "exchanges", order_by: "orderBy",
-      order: "order", limit: "limit", cursor: "cursor", include: "include"
-    }.freeze
+    # Wire name of a keyword: its camelCase form.
+    def wire_name(key)
+      key.to_s.gsub(/_([a-z])/) { Regexp.last_match(1).upcase }
+    end
 
-    LIST_KEYS = %i[sources opt_in_sources exclude_sources source_types exclude_source_types tickers countries
-                   categories roles event_types event_directions sectors company_countries exchanges].freeze
-    STRING_KEYS = %i[query min_importance order_by order cursor].freeze
+    # How the value of each filter is checked; every filter that is not listed takes a list of strings.
+    SPECIAL_KINDS = { query: :string, min_importance: :string, languages: :languages, has_content: :bool,
+                      min_relevance: :relevance }.freeze
+    # One table for every channel: the shared filter list decides, the channel tables derive from it.
+    FILTER_KINDS = ARTICLE_FILTER_KEYS.to_h { |key| [key, SPECIAL_KINDS.fetch(key, :strings)] }.freeze
+    FILTER_WIRE = ARTICLE_FILTER_KEYS.to_h { |key| [key, wire_name(key)] }.freeze
+
+    SEARCH_KEYS = FILTER_WIRE.merge(
+      %i[from to order_by order limit cursor include].to_h { |key| [key, wire_name(key)] }
+    ).freeze
+    STREAM_KEYS = FILTER_WIRE.merge(
+      %i[include include_updates client_nonce].to_h { |key| [key, wire_name(key)] }
+    ).freeze
+    RAW_STREAM_KEYS = FILTER_WIRE.slice(*RAW_FILTER_KEYS).merge(
+      %i[include_updates client_nonce].to_h { |key| [key, wire_name(key)] }
+    ).freeze
+
+    def filter_value(key, value, name)
+      case FILTER_KINDS.fetch(key)
+      when :strings then strings!(value, name)
+      when :string then string!(value, name)
+      when :languages then strings!(value, name, non_empty: true)
+      when :bool then bool!(value, name)
+      when :relevance then relevance!(value, name)
+      end
+    end
 
     # Body of POST /v3/articles/search from the keywords the caller set.
     def search_body(args)
@@ -120,48 +146,42 @@ module Finlight
     end
 
     def search_value(key, value, name)
+      return filter_value(key, value, name) if FILTER_KINDS.key?(key)
+
       case key
-      when *LIST_KEYS then strings!(value, name)
-      when *STRING_KEYS then string!(value, name)
-      when :languages then strings!(value, name, non_empty: true)
       when :from, :to then time!(value, name)
-      when :has_content then bool!(value, name)
-      when :min_relevance then relevance!(value, name)
+      when :order_by, :order, :cursor then string!(value, name)
       when :limit then limit!(value, name)
       when :include then include!(value, name)
       end
     end
 
-    STREAM_KEYS = {
-      query: "query", sources: "sources", exclude_sources: "excludeSources", opt_in_sources: "optInSources",
-      source_types: "sourceTypes", exclude_source_types: "excludeSourceTypes", language: "language",
-      tickers: "tickers", countries: "countries", categories: "categories",
-      exclude_empty_content: "excludeEmptyContent", include_updates: "includeUpdates", include: "include"
-    }.freeze
-    RAW_STREAM_KEYS = %i[query sources exclude_sources source_types exclude_source_types language
-                         include_updates].freeze
-
-    # Subscribe frame, built from a fixed list of keys (never a copy of the caller's object).
+    # Subscribe frame, built from the fixed key table of the channel (never a copy of the caller's
+    # object). Keys the channel does not take fail with the contract text.
     def subscribe_frame(args, raw:)
+      table = raw ? RAW_STREAM_KEYS : STREAM_KEYS
+      channel = raw ? :raw : :stream
+      method = raw ? "raw_stream" : "stream"
+      args.each { |key, value| raise KeyIssues.error(method, channel, key) unless value.nil? || table.key?(key) }
       frame = { "payloadVersion" => PAYLOAD_VERSION }
-      args.each do |key, value|
+      table.each do |key, wire|
+        value = args[key]
         next if value.nil?
 
-        fail!("raw streams do not take #{key}", key.to_s) if raw && !RAW_STREAM_KEYS.include?(key)
-
-        wire = STREAM_KEYS.fetch(key)
-        name = key.to_s
-        frame[wire] = case key
-                      when :query, :language then string!(value, name)
-                      when :sources, :exclude_sources, :opt_in_sources, :source_types, :exclude_source_types,
-                           :tickers, :countries, :categories
-                        strings!(value, name)
-                      when :exclude_empty_content, :include_updates then bool!(value, name)
-                      when :include then include!(value, name)
-                      end
-        frame.delete(wire) if frame[wire].nil?
+        checked = stream_value(key, value, key.to_s)
+        frame[wire] = checked unless checked.nil?
       end
       frame.freeze
+    end
+
+    def stream_value(key, value, name)
+      return filter_value(key, value, name) if FILTER_KINDS.key?(key)
+
+      case key
+      when :include then include!(value, name)
+      when :include_updates then bool!(value, name)
+      when :client_nonce then string!(value, name, non_empty: true)
+      end
     end
   end
 

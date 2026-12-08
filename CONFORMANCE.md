@@ -31,7 +31,7 @@ How the cases run:
 | D-04 | Every include requested, no entitlement | `spec/conformance/decode_spec.rb` |
 | D-05 | events requested and entitled, companies not requested | `spec/conformance/decode_spec.rb` |
 | D-06 | events and companies requested, entityAccess missing | `spec/conformance/decode_spec.rb` |
-| D-07 | Legacy values delivered as they are | `spec/conformance/decode_spec.rb` |
+| D-07 | Legacy values | `spec/conformance/decode_spec.rb` |
 | D-08 | Non-ASCII text | `spec/conformance/decode_spec.rb` |
 | D-09 | Sentiment with a null label, event with null direction/importance/confidence, companies [] | `spec/conformance/decode_spec.rb` |
 | D-10 | Decode matrix (include x entitlements x enriched/raw) | `spec/conformance/decode_spec.rb` |
@@ -51,7 +51,7 @@ How the cases run:
 | R-09 | companies.get with If-None-Match answers 304 | `spec/conformance/requests_spec.rb` |
 | R-10 | sources.list with fullArticleAccess | `spec/conformance/requests_spec.rb` |
 | R-11 | sources.list without fullArticleAccess | `spec/conformance/requests_spec.rb` |
-| R-12 | An unknown request key is dropped silently by the server | `spec/conformance/requests_spec.rb` |
+| R-12 | An unknown request key is rejected by the server | `spec/conformance/requests_spec.rb` |
 | R-13 | WebSocket subscribe frame, enriched | `spec/conformance/ws_sessions_spec.rb` |
 | R-14 | WebSocket subscribe frame, raw | `spec/conformance/ws_sessions_spec.rb` |
 | P-01 | Three-page cursor walk | `spec/conformance/pagination_spec.rb` |
@@ -130,3 +130,8 @@ How the cases run:
 | S-27 | connection.preempted, reason quota_exceeded, with quotaReconnect turned off | `spec/conformance/ws_sessions_spec.rb` |
 | S-28 | Dial refused: WebSocket quota exhausted, with quotaReconnect turned off | `spec/conformance/ws_sessions_spec.rb` |
 | S-29 | VALIDATION_FAILED for an unknown sourceTypes value | `spec/conformance/ws_sessions_spec.rb` |
+| S-30 | VALIDATION_FAILED for the v2 name language | `spec/conformance/ws_sessions_spec.rb` |
+| S-31 | VALIDATION_FAILED for a REST-only key on a stream | `spec/conformance/ws_sessions_spec.rb` |
+| S-32 | VALIDATION_FAILED for a query that does not parse | `spec/conformance/ws_sessions_spec.rb` |
+| S-33 | Rotation: the replayed initial push carries the eventId of the live article.created | `spec/conformance/ws_sessions_spec.rb` |
+| S-34 | Two article.updated frames with identical data and different occurredAt | `spec/conformance/ws_sessions_spec.rb` |

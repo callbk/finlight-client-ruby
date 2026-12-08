@@ -41,7 +41,9 @@ module Finlight
     def v3(event, obj)
       data = obj["data"]
       kind = ARTICLE_KINDS[event]
-      return Frame.new(type: :article, event: event, kind: kind, data: data, raw: obj) if kind
+      if kind
+        return Frame.new(type: :article, event: event, kind: kind, data: data, raw: obj, fields: article_meta(obj))
+      end
 
       d = data.is_a?(Hash) ? data : {}
       case event
@@ -75,6 +77,15 @@ module Finlight
       when "sendArticle" then Frame.new(type: :legacy_article, raw: obj, v2: true)
       else Frame.new(type: :other, kind: StreamEventKind::OTHER, raw: obj, v2: true)
       end
+    end
+
+    # eventId, occurredAt, payloadVersion and changedFields of an article frame; nil for a key the
+    # frame does not have or whose type does not fit.
+    def article_meta(obj)
+      changed = obj["changedFields"]
+      { event_id: (str(obj["eventId"]) unless obj["eventId"] == ""), occurred_at: str(obj["occurredAt"]),
+        payload_version: int(obj["payloadVersion"]),
+        changed_fields: (changed.dup.freeze if changed.is_a?(Array) && changed.all?(String)) }
     end
 
     def admitted_fields(hash)

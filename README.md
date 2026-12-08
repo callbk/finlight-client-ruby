@@ -83,7 +83,10 @@ on where a walk stopped. Unknown keywords and wrong shapes (`limit: 0`, `languag
 `source_types` and `exclude_source_types` filter by the type of the source (`Finlight::SourceType::ALL`,
 for example `Finlight::SourceType::NEWSWIRE`). Articles from unclassified sources never match
 `source_types` and are kept by `exclude_source_types`. Both only narrow the sources you already get.
-`client.stream` and `client.raw_stream` take them too.
+`client.stream` takes the same 19 filters as `articles.search` (`Finlight::ARTICLE_FILTER_KEYS`), also
+`languages` (a list) and `has_content`. `client.raw_stream` takes the six that exist before tagging
+(`Finlight::RAW_FILTER_KEYS`: `query`, `sources`, `exclude_sources`, `source_types`, `exclude_source_types`,
+`languages`).
 
 ## Look up articles, companies and sources
 
@@ -144,7 +147,7 @@ article.raw_json            # the JSON as received, unknown keys included
 ```ruby
 stream = client.stream(
   query: "ticker:NVDA",
-  language: "en",
+  languages: ["en"],
   exclude_source_types: [Finlight::SourceType::BLOG],
   include: ["companies", "events"],
   include_updates: true,
@@ -161,8 +164,15 @@ end
 
 - `each` blocks. Leave it with `break`, or call `stream.close` from another thread: the socket closes
   with 1000 and every background thread ends. A stream can be iterated once.
-- `event.kind` is `created`, `updated` or `other`. `event.raw_json` is the whole frame.
-- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, language:, include_updates:)`
+- `event.kind` is `created`, `updated` or `other`. `event.raw_json` is the whole frame. `event.event_id`,
+  `event.occurred_at`, `event.payload_version` and `event.changed_fields` come from the frame and are `nil`
+  when it has none.
+- Pass `client_nonce:` to send your own nonce on every connection of the stream (also after a reconnect or
+  rotation). Without it the SDK makes one per connection.
+- A keyword the stream does not take raises `Finlight::ValidationError` before the dial, with the issue
+  text of the API, for example `stream parameter "language": renamed to languages` or
+  `raw_stream parameter "roles": not available on raw: raw is delivered before tagging`.
+- `client.raw_stream(query:, sources:, exclude_sources:, source_types:, exclude_source_types:, languages:, include_updates:, client_nonce:)`
   delivers articles before enrichment. It takes no `include`; there is no content, sentiment, companies or
   events.
 - The stream pings every 25 s, reconnects when no pong came for 60 s, and opens a fresh connection after
@@ -191,7 +201,10 @@ Limits to know:
   refused; the SDK then closes the old connection and dials again at once, so the gap is about one dial
   long. Only if that dial is refused too does the usual wait of at least 60 s apply.
 - Right after subscribing, the server sends the newest matching article once, also after every
-  reconnect and rotation. It can be old. The duplicate filter drops it when you already had it.
+  reconnect and rotation. It can be old. The duplicate filter drops it when you already had it: it works
+  on the `eventId` of the frame, keeps one cache per stream (never shared between streams, kept across
+  reconnects and rotations) and remembers at most `Finlight::DEDUPE_CACHE_SIZE` (10000) ids, the oldest
+  first out. A frame without `eventId` is delivered every time.
 - Live frames over 32,000 bytes are dropped by the server without notice. This can happen with
   `include: ["content"]` on long articles. Fetch them with `articles.get`.
 - `connection.admitted` arrives before the server checks the subscribe. It does not mean it was accepted.
@@ -298,7 +311,7 @@ All times are seconds (Float). You can also build a `Finlight::Config` and pass 
 | `long_backoff` | 60 s |
 | `quota_reconnect`, `quota_reconnect_interval` | on, 1 h |
 | `search_failed_threshold` | 5 |
-| `dedupe_cache_size` | 1000 |
+| `dedupe_cache_size` | 10000 (the most it takes; 0 turns dedupe off) |
 | `max_message_bytes` | 32 MiB |
 | `connect_timeout` | 30 s (WebSocket dial and handshake) |
 | `logger` | silent |
@@ -313,8 +326,8 @@ a connection with `send_text`, `receive` and `close(code)` (see `Finlight::Trans
 names exactly as given: the gateway needs a lowercase `x-api-key`. The SDK never closes a client it did
 not create. The built-in transport does not read proxy settings from the environment.
 
-Every REST request and WebSocket dial sends `User-Agent: finlight-client-ruby/1.0.0` and
-`x-client-version: 1.0.0`.
+Every REST request and WebSocket dial sends `User-Agent: finlight-client-ruby/1.1.0` and
+`x-client-version: 1.1.0`.
 
 ## Logging
 
