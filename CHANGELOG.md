@@ -19,6 +19,7 @@ Contract kit: 3.1.0-rc.2.
 - Frame metadata on `StreamEvent`: `event_id`, `occurred_at`, `payload_version` and `changed_fields` (each `nil` when the frame has none). They are readers next to the members, so `members`, `to_h` and `==` of a `StreamEvent` do not change.
 - `Finlight::DEDUPE_CACHE_SIZE` (10000), the most `eventId` values a stream remembers.
 - Unknown keywords raise `Finlight::ValidationError` (still an `ArgumentError`) with `param` set to the key and the issue text of the contract, for example `stream parameter "limit": not available on a stream`, `raw_stream parameter "roles": not available on raw: raw is delivered before tagging`, `articles.search parameter "extended": use include with payloadVersion 3`. Before, the message was `<method> does not take "<key>"`.
+- A `payload_version` you set on `stream` or `raw_stream` is refused locally with the issue `set by the SDK; leave it out` (the SDK sends `payloadVersion` 3 itself).
 
 ### Changed
 
@@ -26,6 +27,7 @@ Contract kit: 3.1.0-rc.2.
 - `dedupe_cache_size` defaults to 10000 (was 1000). A larger value is capped to 10000 with one warning when the config is built. `0` turns dedupe off (it was rejected before).
 - `raw_stream(include: nil)` is accepted and means not set, like every `nil` (it raised before). Any other `include` on a raw stream still raises, now with the values named.
 - `languages: []` and `min_relevance` outside 0 to 1 are checked locally on streams too, as on search.
+- `errors[].issue`: when a detail has no `issue`, its constraint texts are joined with `, ` (they were joined with `; `).
 
 ## 1.0.0 (2026-11-29)
 

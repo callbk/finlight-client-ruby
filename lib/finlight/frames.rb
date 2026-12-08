@@ -83,7 +83,7 @@ module Finlight
     # frame does not have or whose type does not fit.
     def article_meta(obj)
       changed = obj["changedFields"]
-      { event_id: (str(obj["eventId"]) unless obj["eventId"] == ""), occurred_at: str(obj["occurredAt"]),
+      { event_id: str(obj["eventId"]), occurred_at: str(obj["occurredAt"]),
         payload_version: int(obj["payloadVersion"]),
         changed_fields: (changed.dup.freeze if changed.is_a?(Array) && changed.all?(String)) }
     end

@@ -307,6 +307,11 @@ RSpec.describe "channel parity" do
       thread.join(3)
     end
 
+    it "keeps an empty eventId as it came" do
+      frame = FinlightInternal::Frames.decode(JSON.generate(article_frame("")))
+      expect(frame.fields[:event_id]).to eq("")
+    end
+
     it "keeps a StreamEvent built the 1.0.0 way equal in shape (kind, event, data)" do
       event = Finlight::StreamEvent.new(kind: "created", event: "article.created", data: nil)
       expect(event.to_h).to eq({ kind: "created", event: "article.created", data: nil })
@@ -476,6 +481,17 @@ RSpec.describe "channel parity" do
     it "capacity 0 stores nothing and always says new" do
       cache = cache_class.new(0)
       expect([cache.add("a"), cache.add("a"), cache.size]).to eq([true, true, 0])
+    end
+  end
+
+  describe "errors[].issue" do
+    it "is the detail's issue, else its constraints joined with a comma" do
+      issues = FinlightInternal::ErrorParser.issues_from(
+        [{ "field" => "a", "issue" => "unknown field", "constraints" => { "x" => "one" } },
+         { "field" => "b", "constraints" => { "x" => "one", "y" => "two" } },
+         { "field" => "c" }]
+      )
+      expect(issues.map(&:issue)).to eq(["unknown field", "one, two", nil])
     end
   end
 end
